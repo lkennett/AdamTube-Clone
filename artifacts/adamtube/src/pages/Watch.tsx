@@ -1,6 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams, useLocation } from "wouter";
-import { useGetVideo, useGetVideoComments, useIncrementViewCount, useToggleVideoLike, useCreateComment, getGetVideoQueryKey, getGetVideoCommentsQueryKey } from "@workspace/api-client-react";
+import {
+  useGetVideo,
+  useGetVideoComments,
+  useIncrementViewCount,
+  useToggleVideoLike,
+  useCreateComment,
+  useDeleteVideo,
+  useListVideos,
+  getGetVideoQueryKey,
+  getGetVideoCommentsQueryKey,
+  getListVideosQueryKey,
+} from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Show, useUser } from "@clerk/react";
 import { Layout } from "@/components/layout/Layout";
@@ -9,9 +20,24 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { ThumbsUp, Share2, MoreVertical, Flag } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { ThumbsUp, Share2, MoreVertical, Trash2 } from "lucide-react";
 import { formatViewCount, formatTimeAgo } from "@/lib/format-utils";
-import { useListVideos } from "@workspace/api-client-react";
 
 export default function Watch() {
   const { id } = useParams<{ id: string }>();
@@ -23,6 +49,7 @@ export default function Watch() {
   const [liked, setLiked] = useState(false);
   const [showFullDesc, setShowFullDesc] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const viewIncrementedRef = useRef(false);
 
   const { data: video, isLoading } = useGetVideo(videoId, {
@@ -35,6 +62,9 @@ export default function Watch() {
   const incrementView = useIncrementViewCount();
   const toggleLike = useToggleVideoLike();
   const createComment = useCreateComment();
+  const deleteVideo = useDeleteVideo();
+
+  const isOwner = !!user && video?.userId === user.id;
 
   useEffect(() => {
     if (videoId && !viewIncrementedRef.current) {
@@ -69,6 +99,18 @@ export default function Watch() {
     toggleLike.mutate(
       { id: videoId, data: { userId: user.id, liked: newLiked } },
       { onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetVideoQueryKey(videoId) }) },
+    );
+  };
+
+  const handleDelete = () => {
+    deleteVideo.mutate(
+      { id: videoId },
+      {
+        onSuccess: () => {
+          queryClient.invalidateQueries({ queryKey: getListVideosQueryKey() });
+          setLocation("/");
+        },
+      },
     );
   };
 
@@ -174,18 +216,39 @@ export default function Watch() {
                 variant={liked ? "default" : "outline"}
                 className="rounded-full gap-2 px-4"
                 onClick={handleLike}
-                data-testid="button-like"
               >
                 <ThumbsUp className="h-4 w-4" />
-                <span>{formatViewCount(video.likeCount + (liked ? 0 : 0))}</span>
+                <span>{formatViewCount(video.likeCount)}</span>
               </Button>
               <Button variant="outline" className="rounded-full gap-2 px-4" onClick={handleShare}>
                 <Share2 className="h-4 w-4" />
                 {copied ? "Copied!" : "Share"}
               </Button>
-              <Button variant="ghost" size="icon" className="rounded-full">
-                <MoreVertical className="h-4 w-4" />
-              </Button>
+
+              {/* ⋮ menu — shows Delete only to the owner */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" className="rounded-full">
+                    <MoreVertical className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="rounded-xl w-48">
+                  {isOwner && (
+                    <DropdownMenuItem
+                      className="cursor-pointer text-destructive focus:text-destructive gap-2"
+                      onClick={() => setShowDeleteDialog(true)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                      Delete video
+                    </DropdownMenuItem>
+                  )}
+                  {!isOwner && (
+                    <DropdownMenuItem className="cursor-pointer gap-2 text-muted-foreground" disabled>
+                      No actions available
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </div>
 
@@ -219,7 +282,6 @@ export default function Watch() {
                     value={comment}
                     onChange={(e) => setComment(e.target.value)}
                     className="resize-none rounded-none border-x-0 border-t-0 border-b focus-visible:ring-0 bg-transparent px-0 text-sm min-h-[40px]"
-                    data-testid="input-comment"
                   />
                   <div className="flex justify-end gap-2">
                     <Button type="button" variant="ghost" className="rounded-full" onClick={() => setComment("")}>
@@ -229,7 +291,6 @@ export default function Watch() {
                       type="submit"
                       className="rounded-full bg-primary hover:bg-primary/90 text-white"
                       disabled={!comment.trim() || createComment.isPending}
-                      data-testid="button-submit-comment"
                     >
                       Comment
                     </Button>
@@ -239,7 +300,7 @@ export default function Watch() {
             </Show>
 
             <Show when="signed-out">
-              <div className="mb-6 flex items-center gap-3">
+              <div className="mb-6">
                 <Button variant="outline" className="rounded-full" onClick={() => setLocation("/sign-in")}>
                   Sign in to comment
                 </Button>
@@ -283,6 +344,28 @@ export default function Watch() {
           </div>
         </div>
       </div>
+
+      {/* Delete confirmation dialog */}
+      <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
+        <AlertDialogContent className="rounded-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this video?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete <span className="font-medium text-foreground">"{video.title}"</span> and all its comments. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-full">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="rounded-full bg-destructive text-white hover:bg-destructive/90"
+              onClick={handleDelete}
+              disabled={deleteVideo.isPending}
+            >
+              {deleteVideo.isPending ? "Deleting…" : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Layout>
   );
 }
