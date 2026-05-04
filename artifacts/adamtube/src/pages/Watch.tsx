@@ -22,6 +22,7 @@ export default function Watch() {
   const [comment, setComment] = useState("");
   const [liked, setLiked] = useState(false);
   const [showFullDesc, setShowFullDesc] = useState(false);
+  const [copied, setCopied] = useState(false);
   const viewIncrementedRef = useRef(false);
 
   const { data: video, isLoading } = useGetVideo(videoId, {
@@ -44,6 +45,22 @@ export default function Watch() {
       );
     }
   }, [videoId]);
+
+  const handleShare = async () => {
+    const url = window.location.href;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = url;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
 
   const handleLike = () => {
     if (!user) { setLocation("/sign-in"); return; }
@@ -162,9 +179,9 @@ export default function Watch() {
                 <ThumbsUp className="h-4 w-4" />
                 <span>{formatViewCount(video.likeCount + (liked ? 0 : 0))}</span>
               </Button>
-              <Button variant="outline" className="rounded-full gap-2 px-4">
+              <Button variant="outline" className="rounded-full gap-2 px-4" onClick={handleShare}>
                 <Share2 className="h-4 w-4" />
-                Share
+                {copied ? "Copied!" : "Share"}
               </Button>
               <Button variant="ghost" size="icon" className="rounded-full">
                 <MoreVertical className="h-4 w-4" />
