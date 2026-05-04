@@ -1,0 +1,271 @@
+import { useEffect, useRef, useState } from "react";
+import { useParams, useLocation } from "wouter";
+import { useGetVideo, useGetVideoComments, useIncrementViewCount, useToggleVideoLike, useCreateComment, getGetVideoQueryKey, getGetVideoCommentsQueryKey } from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Show, useUser } from "@clerk/react";
+import { Layout } from "@/components/layout/Layout";
+import { VideoCard } from "@/components/VideoCard";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import { ThumbsUp, Share2, MoreVertical, Flag } from "lucide-react";
+import { formatViewCount, formatTimeAgo } from "@/lib/format-utils";
+import { useListVideos } from "@workspace/api-client-react";
+
+export default function Watch() {
+  const { id } = useParams<{ id: string }>();
+  const videoId = parseInt(id || "0");
+  const [, setLocation] = useLocation();
+  const queryClient = useQueryClient();
+  const { user } = useUser();
+  const [comment, setComment] = useState("");
+  const [liked, setLiked] = useState(false);
+  const [showFullDesc, setShowFullDesc] = useState(false);
+  const viewIncrementedRef = useRef(false);
+
+  const { data: video, isLoading } = useGetVideo(videoId, {
+    query: { enabled: !!videoId, queryKey: getGetVideoQueryKey(videoId) },
+  });
+  const { data: comments } = useGetVideoComments(videoId, {
+    query: { enabled: !!videoId, queryKey: getGetVideoCommentsQueryKey(videoId) },
+  });
+  const { data: allVideos } = useListVideos();
+  const incrementView = useIncrementViewCount();
+  const toggleLike = useToggleVideoLike();
+  const createComment = useCreateComment();
+
+  useEffect(() => {
+    if (videoId && !viewIncrementedRef.current) {
+      viewIncrementedRef.current = true;
+      incrementView.mutate(
+        { id: videoId },
+        { onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetVideoQueryKey(videoId) }) },
+      );
+    }
+  }, [videoId]);
+
+  const handleLike = () => {
+    if (!user) { setLocation("/sign-in"); return; }
+    const newLiked = !liked;
+    setLiked(newLiked);
+    toggleLike.mutate(
+      { id: videoId, data: { userId: user.id, liked: newLiked } },
+      { onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetVideoQueryKey(videoId) }) },
+    );
+  };
+
+  const handleComment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !comment.trim()) return;
+    createComment.mutate(
+      {
+        id: videoId,
+        data: {
+          userId: user.id,
+          userName: user.fullName || user.username || "User",
+          userAvatarUrl: user.imageUrl || null,
+          text: comment.trim(),
+        },
+      },
+      {
+        onSuccess: () => {
+          setComment("");
+          queryClient.invalidateQueries({ queryKey: getGetVideoCommentsQueryKey(videoId) });
+        },
+      },
+    );
+  };
+
+  const suggestedVideos = allVideos?.filter((v) => v.id !== videoId).slice(0, 12) ?? [];
+
+  if (isLoading) {
+    return (
+      <Layout>
+        <div className="flex flex-col lg:flex-row gap-6">
+          <div className="flex-1 min-w-0">
+            <Skeleton className="w-full aspect-video rounded-xl" />
+            <Skeleton className="h-7 w-3/4 mt-4" />
+            <Skeleton className="h-5 w-1/2 mt-2" />
+          </div>
+          <div className="w-full lg:w-[400px] shrink-0 space-y-4">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <Skeleton key={i} className="h-24 w-full rounded-xl" />
+            ))}
+          </div>
+        </div>
+      </Layout>
+    );
+  }
+
+  if (!video) {
+    return (
+      <Layout>
+        <div className="flex flex-col items-center justify-center h-[60vh] text-center">
+          <h2 className="text-2xl font-bold">Video not found</h2>
+          <Button className="mt-4" onClick={() => setLocation("/")}>Go Home</Button>
+        </div>
+      </Layout>
+    );
+  }
+
+  return (
+    <Layout>
+      <div className="flex flex-col lg:flex-row gap-6">
+        {/* Main content */}
+        <div className="flex-1 min-w-0">
+          {/* Video player */}
+          <div className="w-full aspect-video bg-black rounded-xl overflow-hidden">
+            <video
+              key={video.videoPath}
+              className="w-full h-full"
+              controls
+              autoPlay
+              preload="metadata"
+            >
+              <source src={`/api/storage${video.videoPath}`} />
+              Your browser does not support the video tag.
+            </video>
+          </div>
+
+          {/* Title */}
+          <h1 className="mt-4 text-xl font-semibold leading-tight">{video.title}</h1>
+
+          {/* Meta row */}
+          <div className="mt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <Avatar
+                className="h-10 w-10 cursor-pointer"
+                onClick={() => setLocation(`/channel/${video.userId}`)}
+              >
+                <AvatarImage src={video.userAvatarUrl || undefined} alt={video.userName} />
+                <AvatarFallback className="bg-primary/10 text-primary">
+                  {video.userName.charAt(0).toUpperCase()}
+                </AvatarFallback>
+              </Avatar>
+              <div>
+                <p
+                  className="font-semibold text-sm cursor-pointer hover:opacity-80"
+                  onClick={() => setLocation(`/channel/${video.userId}`)}
+                >
+                  {video.userName}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                variant={liked ? "default" : "outline"}
+                className="rounded-full gap-2 px-4"
+                onClick={handleLike}
+                data-testid="button-like"
+              >
+                <ThumbsUp className="h-4 w-4" />
+                <span>{formatViewCount(video.likeCount + (liked ? 0 : 0))}</span>
+              </Button>
+              <Button variant="outline" className="rounded-full gap-2 px-4">
+                <Share2 className="h-4 w-4" />
+                Share
+              </Button>
+              <Button variant="ghost" size="icon" className="rounded-full">
+                <MoreVertical className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+
+          {/* Description box */}
+          <div
+            className="mt-4 rounded-xl bg-muted/60 p-4 cursor-pointer"
+            onClick={() => setShowFullDesc(!showFullDesc)}
+          >
+            <p className="text-sm font-medium">
+              {formatViewCount(video.viewCount)} views &nbsp;•&nbsp; {formatTimeAgo(video.createdAt)}
+            </p>
+            <p className={`mt-2 text-sm text-foreground/80 whitespace-pre-wrap ${showFullDesc ? "" : "line-clamp-2"}`}>
+              {video.description || "No description."}
+            </p>
+            <p className="text-sm font-semibold mt-1">{showFullDesc ? "Show less" : "...more"}</p>
+          </div>
+
+          {/* Comments */}
+          <div className="mt-8">
+            <h2 className="text-lg font-semibold mb-4">{video.commentCount} Comments</h2>
+
+            <Show when="signed-in">
+              <form onSubmit={handleComment} className="flex gap-3 mb-6">
+                <Avatar className="h-9 w-9 shrink-0">
+                  <AvatarImage src={user?.imageUrl} />
+                  <AvatarFallback>{user?.fullName?.charAt(0) || "U"}</AvatarFallback>
+                </Avatar>
+                <div className="flex-1 space-y-2">
+                  <Textarea
+                    placeholder="Add a comment..."
+                    value={comment}
+                    onChange={(e) => setComment(e.target.value)}
+                    className="resize-none rounded-none border-x-0 border-t-0 border-b focus-visible:ring-0 bg-transparent px-0 text-sm min-h-[40px]"
+                    data-testid="input-comment"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <Button type="button" variant="ghost" className="rounded-full" onClick={() => setComment("")}>
+                      Cancel
+                    </Button>
+                    <Button
+                      type="submit"
+                      className="rounded-full bg-primary hover:bg-primary/90 text-white"
+                      disabled={!comment.trim() || createComment.isPending}
+                      data-testid="button-submit-comment"
+                    >
+                      Comment
+                    </Button>
+                  </div>
+                </div>
+              </form>
+            </Show>
+
+            <Show when="signed-out">
+              <div className="mb-6 flex items-center gap-3">
+                <Button variant="outline" className="rounded-full" onClick={() => setLocation("/sign-in")}>
+                  Sign in to comment
+                </Button>
+              </div>
+            </Show>
+
+            <div className="space-y-5">
+              {comments?.map((c) => (
+                <div key={c.id} className="flex gap-3">
+                  <Avatar className="h-9 w-9 shrink-0">
+                    <AvatarImage src={c.userAvatarUrl || undefined} />
+                    <AvatarFallback className="text-xs">{c.userName.charAt(0).toUpperCase()}</AvatarFallback>
+                  </Avatar>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold">{c.userName}</span>
+                      <span className="text-xs text-muted-foreground">{formatTimeAgo(c.createdAt)}</span>
+                    </div>
+                    <p className="text-sm mt-1">{c.text}</p>
+                    <div className="flex items-center gap-2 mt-1">
+                      <Button variant="ghost" size="sm" className="h-7 px-2 rounded-full gap-1 text-xs">
+                        <ThumbsUp className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+              {!comments?.length && (
+                <p className="text-muted-foreground text-sm">No comments yet. Be the first!</p>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Suggested sidebar */}
+        <div className="w-full lg:w-[400px] shrink-0">
+          <div className="space-y-3">
+            {suggestedVideos.map((v) => (
+              <VideoCard key={v.id} video={v} layout="list" />
+            ))}
+          </div>
+        </div>
+      </div>
+    </Layout>
+  );
+}

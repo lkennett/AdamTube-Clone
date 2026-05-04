@@ -3,20 +3,27 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: AdamTube API specification
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: videos
+    description: Video operations
+  - name: comments
+    description: Comment operations
+  - name: likes
+    description: Like operations
+  - name: storage
+    description: Object storage operations
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +31,242 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /videos:
+    get:
+      operationId: listVideos
+      tags: [videos]
+      summary: List all videos
+      parameters:
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: userId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of videos
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Video"
+    post:
+      operationId: createVideo
+      tags: [videos]
+      summary: Create a new video
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateVideoBody"
+      responses:
+        "201":
+          description: Created video
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Video"
+
+  /videos/{id}:
+    get:
+      operationId: getVideo
+      tags: [videos]
+      summary: Get a video by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Video details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Video"
+        "404":
+          description: Not found
+    patch:
+      operationId: updateVideo
+      tags: [videos]
+      summary: Update a video
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateVideoBody"
+      responses:
+        "200":
+          description: Updated video
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Video"
+    delete:
+      operationId: deleteVideo
+      tags: [videos]
+      summary: Delete a video
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  /videos/{id}/view:
+    post:
+      operationId: incrementViewCount
+      tags: [videos]
+      summary: Increment view count for a video
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Updated view count
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Video"
+
+  /videos/{id}/comments:
+    get:
+      operationId: getVideoComments
+      tags: [comments]
+      summary: Get comments for a video
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: List of comments
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Comment"
+    post:
+      operationId: createComment
+      tags: [comments]
+      summary: Create a comment on a video
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCommentBody"
+      responses:
+        "201":
+          description: Created comment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Comment"
+
+  /videos/{id}/like:
+    post:
+      operationId: toggleVideoLike
+      tags: [likes]
+      summary: Toggle like on a video
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ToggleLikeBody"
+      responses:
+        "200":
+          description: Like toggled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LikeResult"
+
+  /videos/feed/trending:
+    get:
+      operationId: getTrendingVideos
+      tags: [videos]
+      summary: Get trending videos (most viewed recently)
+      responses:
+        "200":
+          description: Trending videos
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Video"
+
+  /videos/feed/stats:
+    get:
+      operationId: getFeedStats
+      tags: [videos]
+      summary: Get platform stats
+      responses:
+        "200":
+          description: Stats summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeedStats"
+
+  /storage/uploads/request-url:
+    post:
+      operationId: requestUploadUrl
+      tags: [storage]
+      summary: Request a presigned upload URL
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestUploadUrlBody"
+      responses:
+        "200":
+          description: Presigned upload URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestUploadUrlResponse"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +277,185 @@ components:
       required:
         - status
 
+    Video:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        description:
+          type: ["string", "null"]
+        videoPath:
+          type: string
+        thumbnailPath:
+          type: ["string", "null"]
+        userId:
+          type: string
+        userName:
+          type: string
+        userAvatarUrl:
+          type: ["string", "null"]
+        viewCount:
+          type: integer
+        likeCount:
+          type: integer
+        commentCount:
+          type: integer
+        duration:
+          type: ["integer", "null"]
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+      required:
+        - id
+        - title
+        - videoPath
+        - userId
+        - userName
+        - viewCount
+        - likeCount
+        - commentCount
+        - createdAt
+        - updatedAt
+
+    CreateVideoBody:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: ["string", "null"]
+        videoPath:
+          type: string
+        thumbnailPath:
+          type: ["string", "null"]
+        userId:
+          type: string
+        userName:
+          type: string
+        userAvatarUrl:
+          type: ["string", "null"]
+        duration:
+          type: ["integer", "null"]
+      required:
+        - title
+        - videoPath
+        - userId
+        - userName
+
+    UpdateVideoBody:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: ["string", "null"]
+        thumbnailPath:
+          type: ["string", "null"]
+
+    Comment:
+      type: object
+      properties:
+        id:
+          type: integer
+        videoId:
+          type: integer
+        userId:
+          type: string
+        userName:
+          type: string
+        userAvatarUrl:
+          type: ["string", "null"]
+        text:
+          type: string
+        createdAt:
+          type: string
+      required:
+        - id
+        - videoId
+        - userId
+        - userName
+        - text
+        - createdAt
+
+    CreateCommentBody:
+      type: object
+      properties:
+        userId:
+          type: string
+        userName:
+          type: string
+        userAvatarUrl:
+          type: ["string", "null"]
+        text:
+          type: string
+      required:
+        - userId
+        - userName
+        - text
+
+    ToggleLikeBody:
+      type: object
+      properties:
+        userId:
+          type: string
+        liked:
+          type: boolean
+      required:
+        - userId
+        - liked
+
+    LikeResult:
+      type: object
+      properties:
+        likeCount:
+          type: integer
+        liked:
+          type: boolean
+      required:
+        - likeCount
+        - liked
+
+    FeedStats:
+      type: object
+      properties:
+        totalVideos:
+          type: integer
+        totalViews:
+          type: integer
+        totalLikes:
+          type: integer
+        totalMembers:
+          type: integer
+      required:
+        - totalVideos
+        - totalViews
+        - totalLikes
+        - totalMembers
+
+    RequestUploadUrlBody:
+      type: object
+      properties:
+        name:
+          type: string
+        size:
+          type: integer
+        contentType:
+          type: string
+      required:
+        - name
+        - size
+        - contentType
+
+    RequestUploadUrlResponse:
+      type: object
+      properties:
+        uploadURL:
+          type: string
+        objectPath:
+          type: string
+      required:
+        - uploadURL
+        - objectPath
