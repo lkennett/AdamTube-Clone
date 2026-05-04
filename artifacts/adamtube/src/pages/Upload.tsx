@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useLocation } from "wouter";
 import { useCreateVideo, useRequestUploadUrl } from "@workspace/api-client-react";
 import { Show, useUser } from "@clerk/react";
@@ -8,16 +8,79 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
-import { Upload as UploadIcon, Video, Image, CheckCircle2, AlertCircle } from "lucide-react";
+import { Upload as UploadIcon, Video, Pencil, CheckCircle2, AlertCircle, X } from "lucide-react";
 
 type UploadStep = "select" | "details" | "uploading" | "done" | "error";
 
 interface UploadState {
   videoFile: File | null;
-  thumbnailFile: File | null;
+  thumbnailFile: File | null;   // null = use auto-captured frame
+  autoThumbnailFile: File | null; // the canvas-captured frame
+  thumbnailPreviewUrl: string | null; // shown in UI (auto or custom)
   videoPath: string | null;
   thumbnailPath: string | null;
   progress: number;
+  duration: number | null;
+}
+
+const THUMBNAIL_WIDTH = 1280;
+const THUMBNAIL_HEIGHT = 720;
+
+/** Seeks a video element to `seekTime` and resolves once the frame is ready. */
+async function seekVideo(vid: HTMLVideoElement, seekTime: number): Promise<void> {
+  return new Promise((resolve) => {
+    const onSeeked = () => { vid.removeEventListener("seeked", onSeeked); resolve(); };
+    vid.addEventListener("seeked", onSeeked);
+    vid.currentTime = seekTime;
+  });
+}
+
+/** Captures a JPEG frame from a File at the given time offset (seconds). */
+async function captureFrame(file: File, seekSec: number): Promise<File> {
+  const url = URL.createObjectURL(file);
+  const vid = document.createElement("video");
+  vid.preload = "metadata";
+  vid.muted = true;
+
+  await new Promise<void>((resolve, reject) => {
+    vid.onloadedmetadata = () => resolve();
+    vid.onerror = () => reject(new Error("Could not load video"));
+    vid.src = url;
+  });
+
+  const safeSeek = Math.min(seekSec, vid.duration * 0.9);
+  await seekVideo(vid, safeSeek);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = THUMBNAIL_WIDTH;
+  canvas.height = THUMBNAIL_HEIGHT;
+  const ctx = canvas.getContext("2d")!;
+
+  // Letter-box / pillar-box to preserve aspect ratio
+  const vw = vid.videoWidth || THUMBNAIL_WIDTH;
+  const vh = vid.videoHeight || THUMBNAIL_HEIGHT;
+  const scale = Math.min(THUMBNAIL_WIDTH / vw, THUMBNAIL_HEIGHT / vh);
+  const dw = vw * scale;
+  const dh = vh * scale;
+  const dx = (THUMBNAIL_WIDTH - dw) / 2;
+  const dy = (THUMBNAIL_HEIGHT - dh) / 2;
+
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT);
+  ctx.drawImage(vid, dx, dy, dw, dh);
+
+  URL.revokeObjectURL(url);
+
+  return new Promise<File>((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) { reject(new Error("Canvas capture failed")); return; }
+        resolve(new File([blob], "thumbnail.jpg", { type: "image/jpeg" }));
+      },
+      "image/jpeg",
+      0.92,
+    );
+  });
 }
 
 export default function Upload() {
@@ -26,30 +89,69 @@ export default function Upload() {
   const [step, setStep] = useState<UploadStep>("select");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [capturingThumb, setCapturingThumb] = useState(false);
+  const thumbnailInputRef = useRef<HTMLInputElement>(null);
   const [uploadState, setUploadState] = useState<UploadState>({
     videoFile: null,
     thumbnailFile: null,
+    autoThumbnailFile: null,
+    thumbnailPreviewUrl: null,
     videoPath: null,
     thumbnailPath: null,
     progress: 0,
+    duration: null,
   });
   const [errorMsg, setErrorMsg] = useState("");
 
   const requestUploadUrl = useRequestUploadUrl();
   const createVideo = useCreateVideo();
 
-  const handleVideoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleVideoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    const newTitle = title || file.name.replace(/\.[^/.]+$/, "");
+    setTitle(newTitle);
     setUploadState((s) => ({ ...s, videoFile: file }));
-    if (!title) setTitle(file.name.replace(/\.[^/.]+$/, ""));
     setStep("details");
+
+    // Kick off auto-thumbnail capture asynchronously
+    setCapturingThumb(true);
+    try {
+      const thumbFile = await captureFrame(file, 5);
+      const previewUrl = URL.createObjectURL(thumbFile);
+      setUploadState((s) => ({
+        ...s,
+        autoThumbnailFile: thumbFile,
+        // Only apply if user hasn't already picked a custom one
+        thumbnailFile: s.thumbnailFile ?? null,
+        thumbnailPreviewUrl: s.thumbnailPreviewUrl ?? previewUrl,
+      }));
+    } catch {
+      // Silently ignore — thumbnail is optional
+    } finally {
+      setCapturingThumb(false);
+    }
   };
 
-  const handleThumbnailSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleCustomThumbnailSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setUploadState((s) => ({ ...s, thumbnailFile: file }));
+    const previewUrl = URL.createObjectURL(file);
+    setUploadState((s) => ({ ...s, thumbnailFile: file, thumbnailPreviewUrl: previewUrl }));
+  };
+
+  const handleClearCustomThumbnail = () => {
+    // Revert to auto-captured thumbnail
+    const autoUrl = uploadState.autoThumbnailFile
+      ? URL.createObjectURL(uploadState.autoThumbnailFile)
+      : null;
+    setUploadState((s) => ({
+      ...s,
+      thumbnailFile: null,
+      thumbnailPreviewUrl: autoUrl,
+    }));
+    if (thumbnailInputRef.current) thumbnailInputRef.current.value = "";
   };
 
   const uploadFile = async (file: File, onProgress: (p: number) => void): Promise<string> => {
@@ -85,20 +187,24 @@ export default function Upload() {
 
     try {
       setUploadState((s) => ({ ...s, progress: 0 }));
+
+      // 1. Upload video (0–75%)
       const videoPath = await uploadFile(uploadState.videoFile, (p) =>
-        setUploadState((s) => ({ ...s, progress: Math.round(p * 0.8) })),
+        setUploadState((s) => ({ ...s, progress: Math.round(p * 0.75) })),
       );
 
+      // 2. Upload thumbnail — prefer custom, fall back to auto-captured (75–92%)
+      const thumbFile = uploadState.thumbnailFile ?? uploadState.autoThumbnailFile;
       let thumbnailPath: string | null = null;
-      if (uploadState.thumbnailFile) {
-        thumbnailPath = await uploadFile(uploadState.thumbnailFile, (p) =>
-          setUploadState((s) => ({ ...s, progress: 80 + Math.round(p * 0.15) })),
+      if (thumbFile) {
+        thumbnailPath = await uploadFile(thumbFile, (p) =>
+          setUploadState((s) => ({ ...s, progress: 75 + Math.round(p * 0.17) })),
         );
       }
 
       setUploadState((s) => ({ ...s, progress: 95, videoPath, thumbnailPath }));
 
-      // Get video duration
+      // 3. Get video duration
       let duration: number | null = null;
       try {
         duration = await new Promise<number>((resolve) => {
@@ -110,6 +216,7 @@ export default function Upload() {
         });
       } catch {}
 
+      // 4. Create video record
       await new Promise<void>((resolve, reject) => {
         createVideo.mutate(
           {
@@ -136,6 +243,9 @@ export default function Upload() {
     }
   };
 
+  const hasCustomThumbnail = !!uploadState.thumbnailFile;
+  const thumbnailPreview = uploadState.thumbnailPreviewUrl;
+
   return (
     <Layout>
       <Show when="signed-out">
@@ -153,6 +263,7 @@ export default function Upload() {
         <div className="max-w-2xl mx-auto">
           <h1 className="text-2xl font-bold mb-8">Upload video</h1>
 
+          {/* ── Step: select ── */}
           {step === "select" && (
             <label
               htmlFor="video-input"
@@ -173,9 +284,10 @@ export default function Upload() {
             </label>
           )}
 
+          {/* ── Step: details ── */}
           {step === "details" && (
             <form onSubmit={handleSubmit} className="space-y-6">
-              {/* Video preview info */}
+              {/* File info row */}
               <div className="flex items-center gap-3 p-4 bg-muted/40 rounded-xl">
                 <Video className="h-8 w-8 text-primary shrink-0" />
                 <div className="min-w-0">
@@ -186,6 +298,74 @@ export default function Upload() {
                 </div>
               </div>
 
+              {/* Thumbnail preview */}
+              <div className="space-y-2">
+                <Label>Thumbnail</Label>
+                <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-muted border">
+                  {capturingThumb && !thumbnailPreview ? (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-muted-foreground">
+                      <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                      <span className="text-xs">Generating thumbnail…</span>
+                    </div>
+                  ) : thumbnailPreview ? (
+                    <img
+                      src={thumbnailPreview}
+                      alt="Thumbnail preview"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="absolute inset-0 flex items-center justify-center text-muted-foreground text-xs">
+                      No thumbnail
+                    </div>
+                  )}
+
+                  {/* Badge: Auto / Custom */}
+                  {thumbnailPreview && (
+                    <span className="absolute top-2 left-2 rounded-md bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-white">
+                      {hasCustomThumbnail ? "Custom" : "Auto"}
+                    </span>
+                  )}
+
+                  {/* Action buttons overlaid on the image */}
+                  <div className="absolute bottom-2 right-2 flex gap-2">
+                    <label
+                      htmlFor="thumbnail-input"
+                      className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-black/60 px-3 py-1.5 text-xs font-medium text-white hover:bg-black/80 transition-colors"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      {hasCustomThumbnail ? "Change" : "Custom"}
+                    </label>
+
+                    {hasCustomThumbnail && (
+                      <button
+                        type="button"
+                        onClick={handleClearCustomThumbnail}
+                        className="flex items-center gap-1.5 rounded-lg bg-black/60 px-3 py-1.5 text-xs font-medium text-white hover:bg-black/80 transition-colors"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        Reset
+                      </button>
+                    )}
+                  </div>
+
+                  <input
+                    ref={thumbnailInputRef}
+                    id="thumbnail-input"
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handleCustomThumbnailSelect}
+                    data-testid="input-thumbnail"
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {hasCustomThumbnail
+                    ? "Using your custom thumbnail — click Reset to go back to the auto-generated one."
+                    : "Thumbnail auto-generated from the video. Click Custom to use your own image."}
+                </p>
+              </div>
+
+              {/* Title */}
               <div className="space-y-2">
                 <Label htmlFor="title">Title (required)</Label>
                 <Input
@@ -199,6 +379,7 @@ export default function Upload() {
                 />
               </div>
 
+              {/* Description */}
               <div className="space-y-2">
                 <Label htmlFor="description">Description</Label>
                 <Textarea
@@ -210,30 +391,6 @@ export default function Upload() {
                   className="resize-none"
                   data-testid="input-description"
                 />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="thumbnail">Thumbnail (optional)</Label>
-                <label
-                  htmlFor="thumbnail"
-                  className="flex items-center gap-3 p-4 border border-dashed rounded-xl cursor-pointer hover:bg-muted/40 transition-colors"
-                >
-                  <Image className="h-6 w-6 text-muted-foreground" />
-                  <div>
-                    <p className="text-sm font-medium">
-                      {uploadState.thumbnailFile ? uploadState.thumbnailFile.name : "Upload thumbnail"}
-                    </p>
-                    <p className="text-xs text-muted-foreground">JPG, PNG, or GIF (recommended 1280x720)</p>
-                  </div>
-                  <input
-                    id="thumbnail"
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={handleThumbnailSelect}
-                    data-testid="input-thumbnail"
-                  />
-                </label>
               </div>
 
               <div className="flex gap-3 pt-2">
@@ -248,19 +405,20 @@ export default function Upload() {
                 <Button
                   type="submit"
                   className="rounded-full flex-1 bg-primary hover:bg-primary/90 text-white"
-                  disabled={!title.trim()}
+                  disabled={!title.trim() || capturingThumb}
                   data-testid="button-upload"
                 >
-                  Upload
+                  {capturingThumb ? "Generating thumbnail…" : "Upload"}
                 </Button>
               </div>
             </form>
           )}
 
+          {/* ── Step: uploading ── */}
           {step === "uploading" && (
             <div className="flex flex-col items-center justify-center py-16 text-center">
               <UploadIcon className="h-12 w-12 text-primary mb-4 animate-pulse" />
-              <h2 className="text-xl font-semibold mb-2">Uploading your video...</h2>
+              <h2 className="text-xl font-semibold mb-2">Uploading your video…</h2>
               <p className="text-muted-foreground text-sm mb-6">Please don't close this tab</p>
               <div className="w-full max-w-sm">
                 <Progress value={uploadState.progress} className="h-2" />
@@ -269,6 +427,7 @@ export default function Upload() {
             </div>
           )}
 
+          {/* ── Step: done ── */}
           {step === "done" && (
             <div className="flex flex-col items-center justify-center py-16 text-center">
               <CheckCircle2 className="h-16 w-16 text-green-500 mb-4" />
@@ -284,7 +443,16 @@ export default function Upload() {
                     setStep("select");
                     setTitle("");
                     setDescription("");
-                    setUploadState({ videoFile: null, thumbnailFile: null, videoPath: null, thumbnailPath: null, progress: 0 });
+                    setUploadState({
+                      videoFile: null,
+                      thumbnailFile: null,
+                      autoThumbnailFile: null,
+                      thumbnailPreviewUrl: null,
+                      videoPath: null,
+                      thumbnailPath: null,
+                      progress: 0,
+                      duration: null,
+                    });
                   }}
                 >
                   Upload another
@@ -293,6 +461,7 @@ export default function Upload() {
             </div>
           )}
 
+          {/* ── Step: error ── */}
           {step === "error" && (
             <div className="flex flex-col items-center justify-center py-16 text-center">
               <AlertCircle className="h-16 w-16 text-destructive mb-4" />
