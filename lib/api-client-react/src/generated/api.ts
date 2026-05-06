@@ -21,12 +21,15 @@ import type {
   CreateCommentBody,
   CreateVideoBody,
   FeedStats,
+  GetSubscriptionStatusParams,
   HealthStatus,
   LikeResult,
   ListVideosParams,
   RequestUploadUrlBody,
   RequestUploadUrlResponse,
+  SubscriptionStatus,
   ToggleLikeBody,
+  ToggleSubscriptionBody,
   UpdateVideoBody,
   Video,
 } from "./api.schemas";
@@ -1045,6 +1048,213 @@ export function useGetFeedStats<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Get subscription status and subscriber count for a channel
+ */
+export const getGetSubscriptionStatusUrl = (
+  userId: string,
+  params?: GetSubscriptionStatusParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/channels/${userId}/subscription-status?${stringifiedParams}`
+    : `/api/channels/${userId}/subscription-status`;
+};
+
+export const getSubscriptionStatus = async (
+  userId: string,
+  params?: GetSubscriptionStatusParams,
+  options?: RequestInit,
+): Promise<SubscriptionStatus> => {
+  return customFetch<SubscriptionStatus>(
+    getGetSubscriptionStatusUrl(userId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetSubscriptionStatusQueryKey = (
+  userId: string,
+  params?: GetSubscriptionStatusParams,
+) => {
+  return [
+    `/api/channels/${userId}/subscription-status`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getGetSubscriptionStatusQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSubscriptionStatus>>,
+  TError = ErrorType<unknown>,
+>(
+  userId: string,
+  params?: GetSubscriptionStatusParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSubscriptionStatus>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetSubscriptionStatusQueryKey(userId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSubscriptionStatus>>
+  > = ({ signal }) =>
+    getSubscriptionStatus(userId, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!userId,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSubscriptionStatus>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSubscriptionStatusQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSubscriptionStatus>>
+>;
+export type GetSubscriptionStatusQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get subscription status and subscriber count for a channel
+ */
+
+export function useGetSubscriptionStatus<
+  TData = Awaited<ReturnType<typeof getSubscriptionStatus>>,
+  TError = ErrorType<unknown>,
+>(
+  userId: string,
+  params?: GetSubscriptionStatusParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSubscriptionStatus>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSubscriptionStatusQueryOptions(
+    userId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Subscribe or unsubscribe from a channel
+ */
+export const getToggleSubscriptionUrl = (userId: string) => {
+  return `/api/channels/${userId}/subscribe`;
+};
+
+export const toggleSubscription = async (
+  userId: string,
+  toggleSubscriptionBody: ToggleSubscriptionBody,
+  options?: RequestInit,
+): Promise<SubscriptionStatus> => {
+  return customFetch<SubscriptionStatus>(getToggleSubscriptionUrl(userId), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(toggleSubscriptionBody),
+  });
+};
+
+export const getToggleSubscriptionMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof toggleSubscription>>,
+    TError,
+    { userId: string; data: BodyType<ToggleSubscriptionBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof toggleSubscription>>,
+  TError,
+  { userId: string; data: BodyType<ToggleSubscriptionBody> },
+  TContext
+> => {
+  const mutationKey = ["toggleSubscription"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof toggleSubscription>>,
+    { userId: string; data: BodyType<ToggleSubscriptionBody> }
+  > = (props) => {
+    const { userId, data } = props ?? {};
+
+    return toggleSubscription(userId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ToggleSubscriptionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof toggleSubscription>>
+>;
+export type ToggleSubscriptionMutationBody = BodyType<ToggleSubscriptionBody>;
+export type ToggleSubscriptionMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Subscribe or unsubscribe from a channel
+ */
+export const useToggleSubscription = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof toggleSubscription>>,
+    TError,
+    { userId: string; data: BodyType<ToggleSubscriptionBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof toggleSubscription>>,
+  TError,
+  { userId: string; data: BodyType<ToggleSubscriptionBody> },
+  TContext
+> => {
+  return useMutation(getToggleSubscriptionMutationOptions(options));
+};
 
 /**
  * @summary Request a presigned upload URL

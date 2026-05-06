@@ -89,6 +89,16 @@ export interface FeedStats {
   totalMembers: number;
 }
 
+export interface SubscriptionStatus {
+  subscriberCount: number;
+  subscribed: boolean;
+}
+
+export interface ToggleSubscriptionBody {
+  subscriberId: string;
+  subscribe: boolean;
+}
+
 export interface RequestUploadUrlBody {
   name: string;
   size: number;
@@ -103,4 +113,8 @@ export interface RequestUploadUrlResponse {
 export type ListVideosParams = {
   search?: string;
   userId?: string;
+};
+
+export type GetSubscriptionStatusParams = {
+  subscriberId?: string;
 };

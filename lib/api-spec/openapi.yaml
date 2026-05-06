@@ -16,6 +16,8 @@ tags:
     description: Comment operations
   - name: likes
     description: Like operations
+  - name: subscriptions
+    description: Subscription operations
   - name: storage
     description: Object storage operations
 paths:
@@ -248,6 +250,55 @@ paths:
               schema:
                 $ref: "#/components/schemas/FeedStats"
 
+  /channels/{userId}/subscription-status:
+    get:
+      operationId: getSubscriptionStatus
+      tags: [subscriptions]
+      summary: Get subscription status and subscriber count for a channel
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: subscriberId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Subscription status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionStatus"
+
+  /channels/{userId}/subscribe:
+    post:
+      operationId: toggleSubscription
+      tags: [subscriptions]
+      summary: Subscribe or unsubscribe from a channel
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ToggleSubscriptionBody"
+      responses:
+        "200":
+          description: Updated subscription status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionStatus"
+
   /storage/uploads/request-url:
     post:
       operationId: requestUploadUrl
@@ -434,6 +485,28 @@ components:
         - totalViews
         - totalLikes
         - totalMembers
+
+    SubscriptionStatus:
+      type: object
+      properties:
+        subscriberCount:
+          type: integer
+        subscribed:
+          type: boolean
+      required:
+        - subscriberCount
+        - subscribed
+
+    ToggleSubscriptionBody:
+      type: object
+      properties:
+        subscriberId:
+          type: string
+        subscribe:
+          type: boolean
+      required:
+        - subscriberId
+        - subscribe
 
     RequestUploadUrlBody:
       type: object

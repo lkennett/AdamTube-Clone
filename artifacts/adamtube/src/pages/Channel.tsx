@@ -1,6 +1,12 @@
 import { useParams, useLocation } from "wouter";
-import { useListVideos } from "@workspace/api-client-react";
+import {
+  useListVideos,
+  useGetSubscriptionStatus,
+  useToggleSubscription,
+  getGetSubscriptionStatusQueryKey,
+} from "@workspace/api-client-react";
 import { useUser } from "@clerk/react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Layout } from "@/components/layout/Layout";
 import { VideoCard } from "@/components/VideoCard";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -13,16 +19,41 @@ export default function Channel() {
   const { userId } = useParams<{ userId: string }>();
   const [, setLocation] = useLocation();
   const { user: currentUser } = useUser();
+  const queryClient = useQueryClient();
 
   const { data: videos, isLoading } = useListVideos(
     { userId },
     { query: { enabled: !!userId } },
   );
 
+  const { data: subStatus, refetch: refetchSub } = useGetSubscriptionStatus(
+    userId ?? "",
+    currentUser ? { subscriberId: currentUser.id } : {},
+    { query: { enabled: !!userId } },
+  );
+
+  const toggleSub = useToggleSubscription();
+
   const channelName = videos?.[0]?.userName ?? "Channel";
   const channelAvatar = videos?.[0]?.userAvatarUrl ?? null;
   const totalViews = videos?.reduce((sum, v) => sum + v.viewCount, 0) ?? 0;
   const isOwnChannel = currentUser?.id === userId;
+  const isSubscribed = subStatus?.subscribed ?? false;
+  const subscriberCount = subStatus?.subscriberCount ?? 0;
+
+  const handleSubscribe = () => {
+    if (!currentUser) { setLocation("/sign-in"); return; }
+    if (!userId || isOwnChannel) return;
+    toggleSub.mutate(
+      { userId, data: { subscriberId: currentUser.id, subscribe: !isSubscribed } },
+      {
+        onSuccess: () => {
+          queryClient.invalidateQueries({ queryKey: getGetSubscriptionStatusQueryKey(userId) });
+          refetchSub();
+        },
+      },
+    );
+  };
 
   return (
     <Layout>
@@ -40,16 +71,28 @@ export default function Channel() {
         <div className="flex-1">
           <h1 className="text-2xl font-bold">{channelName}</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            {formatViewCount(videos?.length ?? 0)} videos &nbsp;·&nbsp; {formatViewCount(totalViews)} views
+            {formatViewCount(videos?.length ?? 0)} videos
+            &nbsp;·&nbsp;
+            {formatViewCount(totalViews)} views
+            &nbsp;·&nbsp;
+            {formatViewCount(subscriberCount)} subscribers
           </p>
         </div>
-        {isOwnChannel && (
-          <Button
-            className="rounded-full"
-            onClick={() => setLocation("/upload")}
-            data-testid="button-upload-video"
-          >
+        {isOwnChannel ? (
+          <Button className="rounded-full" onClick={() => setLocation("/upload")}>
             Upload video
+          </Button>
+        ) : (
+          <Button
+            className={`rounded-full px-6 font-semibold ${
+              isSubscribed
+                ? "bg-muted text-foreground hover:bg-muted/80"
+                : "bg-foreground text-background hover:bg-foreground/90"
+            }`}
+            onClick={handleSubscribe}
+            disabled={toggleSub.isPending}
+          >
+            {isSubscribed ? "Subscribed" : "Subscribe"}
           </Button>
         )}
       </div>

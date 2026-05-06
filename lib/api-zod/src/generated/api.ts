@@ -222,6 +222,39 @@ export const GetFeedStatsResponse = zod.object({
 });
 
 /**
+ * @summary Get subscription status and subscriber count for a channel
+ */
+export const GetSubscriptionStatusParams = zod.object({
+  userId: zod.coerce.string(),
+});
+
+export const GetSubscriptionStatusQueryParams = zod.object({
+  subscriberId: zod.coerce.string().optional(),
+});
+
+export const GetSubscriptionStatusResponse = zod.object({
+  subscriberCount: zod.number(),
+  subscribed: zod.boolean(),
+});
+
+/**
+ * @summary Subscribe or unsubscribe from a channel
+ */
+export const ToggleSubscriptionParams = zod.object({
+  userId: zod.coerce.string(),
+});
+
+export const ToggleSubscriptionBody = zod.object({
+  subscriberId: zod.string(),
+  subscribe: zod.boolean(),
+});
+
+export const ToggleSubscriptionResponse = zod.object({
+  subscriberCount: zod.number(),
+  subscribed: zod.boolean(),
+});
+
+/**
  * @summary Request a presigned upload URL
  */
 export const RequestUploadUrlBody = zod.object({

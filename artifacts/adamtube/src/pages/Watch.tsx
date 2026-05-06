@@ -8,9 +8,12 @@ import {
   useCreateComment,
   useDeleteVideo,
   useListVideos,
+  useGetSubscriptionStatus,
+  useToggleSubscription,
   getGetVideoQueryKey,
   getGetVideoCommentsQueryKey,
   getListVideosQueryKey,
+  getGetSubscriptionStatusQueryKey,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Show, useUser } from "@clerk/react";
@@ -65,6 +68,28 @@ export default function Watch() {
   const deleteVideo = useDeleteVideo();
 
   const isOwner = !!user && video?.userId === user.id;
+  const channelUserId = video?.userId ?? "";
+
+  const { data: subStatus, refetch: refetchSub } = useGetSubscriptionStatus(
+    channelUserId,
+    user ? { subscriberId: user.id } : {},
+    { query: { enabled: !!channelUserId } },
+  );
+  const toggleSub = useToggleSubscription();
+
+  const handleSubscribe = () => {
+    if (!user) { setLocation("/sign-in"); return; }
+    if (!channelUserId || isOwner) return;
+    toggleSub.mutate(
+      { userId: channelUserId, data: { subscriberId: user.id, subscribe: !subStatus?.subscribed } },
+      {
+        onSuccess: () => {
+          queryClient.invalidateQueries({ queryKey: getGetSubscriptionStatusQueryKey(channelUserId) });
+          refetchSub();
+        },
+      },
+    );
+  };
 
   useEffect(() => {
     if (videoId && !viewIncrementedRef.current) {
@@ -209,7 +234,26 @@ export default function Watch() {
                 >
                   {video.userName}
                 </p>
+                {subStatus !== undefined && (
+                  <p className="text-xs text-muted-foreground">
+                    {formatViewCount(subStatus.subscriberCount)} subscribers
+                  </p>
+                )}
               </div>
+              {!isOwner && (
+                <Button
+                  variant="ghost"
+                  className={`rounded-full px-5 font-semibold ml-2 ${
+                    subStatus?.subscribed
+                      ? "bg-muted text-foreground hover:bg-muted/80"
+                      : "bg-foreground text-background hover:bg-foreground/90"
+                  }`}
+                  onClick={handleSubscribe}
+                  disabled={toggleSub.isPending}
+                >
+                  {subStatus?.subscribed ? "Subscribed" : "Subscribe"}
+                </Button>
+              )}
             </div>
             <div className="flex items-center gap-2">
               <Button
