@@ -113,6 +113,10 @@ export interface RequestUploadUrlResponse {
 export type ListVideosParams = {
   search?: string;
   userId?: string;
+  /**
+   * Return only videos from channels this user is subscribed to
+   */
+  subscribedBy?: string;
 };
 
 export type GetSubscriptionStatusParams = {

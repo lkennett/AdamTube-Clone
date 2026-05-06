@@ -20,6 +20,10 @@ export const HealthCheckResponse = zod.object({
 export const ListVideosQueryParams = zod.object({
   search: zod.coerce.string().optional(),
   userId: zod.coerce.string().optional(),
+  subscribedBy: zod.coerce
+    .string()
+    .optional()
+    .describe("Return only videos from channels this user is subscribed to"),
 });
 
 export const ListVideosResponseItem = zod.object({

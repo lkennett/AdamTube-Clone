@@ -2,9 +2,16 @@ import { useListVideos } from "@workspace/api-client-react";
 import { Layout } from "@/components/layout/Layout";
 import { VideoCard } from "@/components/VideoCard";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useSearch } from "wouter";
 
 export default function Home() {
-  const { data: videos, isLoading } = useListVideos();
+  const search = useSearch();
+  const params = new URLSearchParams(search);
+  const searchQuery = params.get("search") || undefined;
+
+  const { data: videos, isLoading } = useListVideos(
+    searchQuery ? { search: searchQuery } : {},
+  );
 
   return (
     <Layout>

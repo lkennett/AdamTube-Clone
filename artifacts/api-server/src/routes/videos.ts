@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { db, videosTable, commentsTable, likesTable } from "@workspace/db";
-import { eq, desc, sql, ilike, or } from "drizzle-orm";
+import { db, videosTable, commentsTable, likesTable, subscriptionsTable } from "@workspace/db";
+import { eq, desc, sql, ilike, or, inArray } from "drizzle-orm";
 import {
   CreateVideoBody,
   UpdateVideoBody,
@@ -15,7 +15,7 @@ router.get("/videos", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
-  const { search, userId } = parsed.data;
+  const { search, userId, subscribedBy } = parsed.data;
   let query = db.select().from(videosTable).$dynamic();
   if (search) {
     query = query.where(
@@ -27,6 +27,18 @@ router.get("/videos", async (req, res): Promise<void> => {
   }
   if (userId) {
     query = query.where(eq(videosTable.userId, userId));
+  }
+  if (subscribedBy) {
+    const subs = await db
+      .select({ channelUserId: subscriptionsTable.channelUserId })
+      .from(subscriptionsTable)
+      .where(eq(subscriptionsTable.subscriberId, subscribedBy));
+    const channelIds = subs.map((s) => s.channelUserId);
+    if (channelIds.length === 0) {
+      res.json([]);
+      return;
+    }
+    query = query.where(inArray(videosTable.userId, channelIds));
   }
   const videos = await query.orderBy(desc(videosTable.createdAt));
   res.json(videos.map(formatVideo));

@@ -13,7 +13,7 @@ export function Sidebar({ isOpen }: SidebarProps) {
   const mainLinks = [
     { icon: Home, label: "Home", href: "/" },
     { icon: Flame, label: "Trending", href: "/trending" },
-    { icon: PlaySquare, label: "Subscriptions", href: "#" },
+    { icon: PlaySquare, label: "Subscriptions", href: "/subscriptions" },
   ];
 
   const libraryLinks = [
