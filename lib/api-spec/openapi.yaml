@@ -256,6 +256,27 @@ paths:
               schema:
                 $ref: "#/components/schemas/FeedStats"
 
+  /history:
+    get:
+      operationId: getWatchHistory
+      tags: [videos]
+      summary: Get watch history for a user
+      parameters:
+        - name: userId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of videos from watch history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Video"
+
   /channels/{userId}/subscription-status:
     get:
       operationId: getSubscriptionStatus

@@ -226,6 +226,31 @@ export const GetFeedStatsResponse = zod.object({
 });
 
 /**
+ * @summary Get watch history for a user
+ */
+export const GetWatchHistoryQueryParams = zod.object({
+  userId: zod.coerce.string(),
+});
+
+export const GetWatchHistoryResponseItem = zod.object({
+  id: zod.number(),
+  title: zod.string(),
+  description: zod.string().nullish(),
+  videoPath: zod.string(),
+  thumbnailPath: zod.string().nullish(),
+  userId: zod.string(),
+  userName: zod.string(),
+  userAvatarUrl: zod.string().nullish(),
+  viewCount: zod.number(),
+  likeCount: zod.number(),
+  commentCount: zod.number(),
+  duration: zod.number().nullish(),
+  createdAt: zod.string(),
+  updatedAt: zod.string(),
+});
+export const GetWatchHistoryResponse = zod.array(GetWatchHistoryResponseItem);
+
+/**
  * @summary Get subscription status and subscriber count for a channel
  */
 export const GetSubscriptionStatusParams = zod.object({

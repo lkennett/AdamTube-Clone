@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { Search, Menu, Video, Bell, User } from "lucide-react";
+import { Search, Menu, Video, Bell, User, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Show, useUser, useClerk } from "@clerk/react";
@@ -19,6 +19,7 @@ interface HeaderProps {
 
 export function Header({ onMenuClick }: HeaderProps) {
   const [searchQuery, setSearchQuery] = useState("");
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [, setLocation] = useLocation();
   const { user } = useUser();
   const { signOut } = useClerk();
@@ -27,9 +28,33 @@ export function Header({ onMenuClick }: HeaderProps) {
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     if (searchQuery.trim()) {
-      setLocation(`/?search=${encodeURIComponent(searchQuery)}`);
+      setLocation(`/?search=${encodeURIComponent(searchQuery.trim())}`);
+      setMobileSearchOpen(false);
     }
   };
+
+  if (mobileSearchOpen) {
+    return (
+      <header className="sticky top-0 z-50 flex h-14 w-full items-center bg-background px-4 gap-3">
+        <Button variant="ghost" size="icon" className="rounded-full shrink-0" onClick={() => setMobileSearchOpen(false)}>
+          <X className="h-5 w-5" />
+        </Button>
+        <form onSubmit={handleSearch} className="flex flex-1 items-center rounded-full border bg-background overflow-hidden focus-within:ring-1 focus-within:ring-primary focus-within:border-primary transition-all shadow-sm">
+          <Input
+            type="search"
+            placeholder="Search"
+            className="border-0 bg-transparent px-4 focus-visible:ring-0"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            autoFocus
+          />
+          <Button type="submit" variant="ghost" className="h-10 rounded-none border-l bg-muted px-5 hover:bg-muted/80">
+            <Search className="h-5 w-5 text-muted-foreground" />
+          </Button>
+        </form>
+      </header>
+    );
+  }
 
   return (
     <header className="sticky top-0 z-50 flex h-14 w-full items-center justify-between bg-background px-4">
@@ -50,6 +75,7 @@ export function Header({ onMenuClick }: HeaderProps) {
         </Link>
       </div>
 
+      {/* Desktop search */}
       <form onSubmit={handleSearch} className="hidden flex-1 items-center justify-center px-12 md:flex max-w-3xl">
         <div className="flex w-full items-center rounded-full border bg-background overflow-hidden focus-within:ring-1 focus-within:ring-primary focus-within:border-primary transition-all shadow-sm">
           <Input
@@ -69,10 +95,16 @@ export function Header({ onMenuClick }: HeaderProps) {
       </form>
 
       <div className="flex items-center gap-2">
-        <Button variant="ghost" size="icon" className="md:hidden rounded-full">
+        {/* Mobile search icon */}
+        <Button
+          variant="ghost"
+          size="icon"
+          className="md:hidden rounded-full"
+          onClick={() => setMobileSearchOpen(true)}
+        >
           <Search className="h-5 w-5" />
         </Button>
-        
+
         <Show when="signed-in">
           <Link href="/upload">
             <Button variant="ghost" size="icon" className="rounded-full">
@@ -82,7 +114,7 @@ export function Header({ onMenuClick }: HeaderProps) {
           <Button variant="ghost" size="icon" className="rounded-full hidden sm:flex">
             <Bell className="h-5 w-5" />
           </Button>
-          
+
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon" className="rounded-full overflow-hidden ml-2 h-8 w-8">

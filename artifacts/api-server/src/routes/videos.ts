@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, videosTable, commentsTable, likesTable, subscriptionsTable } from "@workspace/db";
+import { db, videosTable, commentsTable, likesTable, subscriptionsTable, watchHistoryTable } from "@workspace/db";
 import { eq, desc, sql, ilike, or, inArray } from "drizzle-orm";
 import {
   CreateVideoBody,
@@ -112,13 +112,36 @@ router.delete("/videos/:id", async (req, res): Promise<void> => {
 router.post("/videos/:id/view", async (req, res): Promise<void> => {
   const id = parseInt(req.params.id);
   if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const { userId } = req.body as { userId?: string };
   const [video] = await db
     .update(videosTable)
     .set({ viewCount: sql`${videosTable.viewCount} + 1` })
     .where(eq(videosTable.id, id))
     .returning();
   if (!video) { res.status(404).json({ error: "Not found" }); return; }
+  if (userId) {
+    await db.insert(watchHistoryTable).values({ userId, videoId: id });
+  }
   res.json(formatVideo(video));
+});
+
+router.get("/history", async (req, res): Promise<void> => {
+  const userId = req.query.userId as string | undefined;
+  if (!userId) { res.status(400).json({ error: "userId required" }); return; }
+  const rows = await db
+    .select({ video: videosTable })
+    .from(watchHistoryTable)
+    .innerJoin(videosTable, eq(watchHistoryTable.videoId, videosTable.id))
+    .where(eq(watchHistoryTable.userId, userId))
+    .orderBy(desc(watchHistoryTable.watchedAt))
+    .limit(100);
+  const seen = new Set<number>();
+  const unique = rows.filter(({ video }) => {
+    if (seen.has(video.id)) return false;
+    seen.add(video.id);
+    return true;
+  });
+  res.json(unique.map(({ video }) => formatVideo(video)));
 });
 
 router.get("/videos/:id/comments", async (req, res): Promise<void> => {

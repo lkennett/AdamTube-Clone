@@ -9,6 +9,7 @@ import Trending from "@/pages/Trending";
 import Channel from "@/pages/Channel";
 import Upload from "@/pages/Upload";
 import Subscriptions from "@/pages/Subscriptions";
+import History from "@/pages/History";
 import NotFound from "@/pages/not-found";
 import { Layout } from "@/components/layout/Layout";
 
@@ -49,6 +50,7 @@ function Router() {
       <Route path="/upload" component={Upload} />
       <Route path="/channel/:userId" component={Channel} />
       <Route path="/subscriptions" component={Subscriptions} />
+      <Route path="/history" component={History} />
       <Route path="/sign-in" component={() => <ClerkAuthPage mode="sign-in" />} />
       <Route path="/sign-in/*" component={() => <ClerkAuthPage mode="sign-in" />} />
       <Route path="/sign-up" component={() => <ClerkAuthPage mode="sign-up" />} />

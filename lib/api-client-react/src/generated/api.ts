@@ -22,6 +22,7 @@ import type {
   CreateVideoBody,
   FeedStats,
   GetSubscriptionStatusParams,
+  GetWatchHistoryParams,
   HealthStatus,
   LikeResult,
   ListVideosParams,
@@ -1041,6 +1042,100 @@ export function useGetFeedStats<
   request?: SecondParameter<typeof customFetch>;
 }): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
   const queryOptions = getGetFeedStatsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Get watch history for a user
+ */
+export const getGetWatchHistoryUrl = (params: GetWatchHistoryParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/history?${stringifiedParams}`
+    : `/api/history`;
+};
+
+export const getWatchHistory = async (
+  params: GetWatchHistoryParams,
+  options?: RequestInit,
+): Promise<Video[]> => {
+  return customFetch<Video[]>(getGetWatchHistoryUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetWatchHistoryQueryKey = (params?: GetWatchHistoryParams) => {
+  return [`/api/history`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetWatchHistoryQueryOptions = <
+  TData = Awaited<ReturnType<typeof getWatchHistory>>,
+  TError = ErrorType<unknown>,
+>(
+  params: GetWatchHistoryParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getWatchHistory>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetWatchHistoryQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getWatchHistory>>> = ({
+    signal,
+  }) => getWatchHistory(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getWatchHistory>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetWatchHistoryQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getWatchHistory>>
+>;
+export type GetWatchHistoryQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get watch history for a user
+ */
+
+export function useGetWatchHistory<
+  TData = Awaited<ReturnType<typeof getWatchHistory>>,
+  TError = ErrorType<unknown>,
+>(
+  params: GetWatchHistoryParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getWatchHistory>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetWatchHistoryQueryOptions(params, options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

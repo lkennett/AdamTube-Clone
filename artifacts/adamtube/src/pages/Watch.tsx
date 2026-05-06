@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useLocation } from "wouter";
 import {
   useGetVideo,
@@ -7,6 +7,7 @@ import {
   useToggleVideoLike,
   useCreateComment,
   useDeleteVideo,
+  useUpdateVideo,
   useListVideos,
   useGetSubscriptionStatus,
   useToggleSubscription,
@@ -21,6 +22,8 @@ import { Layout } from "@/components/layout/Layout";
 import { VideoCard } from "@/components/VideoCard";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -29,6 +32,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,8 +49,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { ThumbsUp, Share2, MoreVertical, Trash2 } from "lucide-react";
+import { ThumbsUp, Share2, MoreVertical, Trash2, Pencil, Gauge } from "lucide-react";
 import { formatViewCount, formatTimeAgo } from "@/lib/format-utils";
+
+const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 
 export default function Watch() {
   const { id } = useParams<{ id: string }>();
@@ -53,6 +65,11 @@ export default function Watch() {
   const [showFullDesc, setShowFullDesc] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [showEditDialog, setShowEditDialog] = useState(false);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [playbackSpeed, setPlaybackSpeed] = useState(1);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const viewIncrementedRef = useRef(false);
 
   const { data: video, isLoading } = useGetVideo(videoId, {
@@ -66,6 +83,7 @@ export default function Watch() {
   const toggleLike = useToggleVideoLike();
   const createComment = useCreateComment();
   const deleteVideo = useDeleteVideo();
+  const updateVideo = useUpdateVideo();
 
   const isOwner = !!user && video?.userId === user.id;
   const channelUserId = video?.userId ?? "";
@@ -95,11 +113,63 @@ export default function Watch() {
     if (videoId && !viewIncrementedRef.current) {
       viewIncrementedRef.current = true;
       incrementView.mutate(
-        { id: videoId },
+        { id: videoId, data: user ? { userId: user.id } : undefined },
         { onSuccess: () => queryClient.invalidateQueries({ queryKey: getGetVideoQueryKey(videoId) }) },
       );
     }
   }, [videoId]);
+
+  // Reset state when video changes
+  useEffect(() => {
+    viewIncrementedRef.current = false;
+    setLiked(false);
+    setComment("");
+    setShowFullDesc(false);
+    setPlaybackSpeed(1);
+    if (videoRef.current) videoRef.current.playbackRate = 1;
+  }, [videoId]);
+
+  // Keyboard shortcuts
+  const handleKeyDown = useCallback((e: KeyboardEvent) => {
+    const tag = (e.target as HTMLElement).tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    const vid = videoRef.current;
+    if (!vid) return;
+    switch (e.key) {
+      case " ":
+      case "k":
+        e.preventDefault();
+        vid.paused ? vid.play() : vid.pause();
+        break;
+      case "ArrowLeft":
+        e.preventDefault();
+        vid.currentTime = Math.max(0, vid.currentTime - 5);
+        break;
+      case "ArrowRight":
+        e.preventDefault();
+        vid.currentTime = Math.min(vid.duration, vid.currentTime + 5);
+        break;
+      case "f":
+        e.preventDefault();
+        if (document.fullscreenElement) document.exitFullscreen();
+        else vid.requestFullscreen();
+        break;
+      case "m":
+        e.preventDefault();
+        vid.muted = !vid.muted;
+        break;
+    }
+  }, []);
+
+  useEffect(() => {
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [handleKeyDown]);
+
+  const handleSpeedChange = (speed: number) => {
+    setPlaybackSpeed(speed);
+    if (videoRef.current) videoRef.current.playbackRate = speed;
+  };
 
   const handleShare = async () => {
     const url = window.location.href;
@@ -134,6 +204,27 @@ export default function Watch() {
         onSuccess: () => {
           queryClient.invalidateQueries({ queryKey: getListVideosQueryKey() });
           setLocation("/");
+        },
+      },
+    );
+  };
+
+  const openEditDialog = () => {
+    setEditTitle(video?.title ?? "");
+    setEditDescription(video?.description ?? "");
+    setShowEditDialog(true);
+  };
+
+  const handleEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTitle.trim()) return;
+    updateVideo.mutate(
+      { id: videoId, data: { title: editTitle.trim(), description: editDescription.trim() || null } },
+      {
+        onSuccess: () => {
+          queryClient.invalidateQueries({ queryKey: getGetVideoQueryKey(videoId) });
+          queryClient.invalidateQueries({ queryKey: getListVideosQueryKey() });
+          setShowEditDialog(false);
         },
       },
     );
@@ -201,6 +292,7 @@ export default function Watch() {
           {/* Video player */}
           <div className="w-full aspect-video bg-black rounded-xl overflow-hidden">
             <video
+              ref={videoRef}
               key={video.videoPath}
               className="w-full h-full"
               controls
@@ -255,7 +347,7 @@ export default function Watch() {
                 </Button>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <Button
                 variant={liked ? "default" : "outline"}
                 className="rounded-full gap-2 px-4"
@@ -269,7 +361,29 @@ export default function Watch() {
                 {copied ? "Copied!" : "Share"}
               </Button>
 
-              {/* ⋮ menu — shows Delete only to the owner */}
+              {/* Speed control */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" className="rounded-full gap-2 px-4">
+                    <Gauge className="h-4 w-4" />
+                    {playbackSpeed === 1 ? "Speed" : `${playbackSpeed}×`}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="rounded-xl w-32">
+                  {SPEEDS.map((s) => (
+                    <DropdownMenuItem
+                      key={s}
+                      className={`cursor-pointer justify-between ${s === playbackSpeed ? "font-semibold text-primary" : ""}`}
+                      onClick={() => handleSpeedChange(s)}
+                    >
+                      {s === 1 ? "Normal" : `${s}×`}
+                      {s === playbackSpeed && <span className="text-primary">✓</span>}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              {/* ⋮ menu */}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="icon" className="rounded-full">
@@ -277,16 +391,21 @@ export default function Watch() {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="rounded-xl w-48">
-                  {isOwner && (
-                    <DropdownMenuItem
-                      className="cursor-pointer text-destructive focus:text-destructive gap-2"
-                      onClick={() => setShowDeleteDialog(true)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                      Delete video
-                    </DropdownMenuItem>
-                  )}
-                  {!isOwner && (
+                  {isOwner ? (
+                    <>
+                      <DropdownMenuItem className="cursor-pointer gap-2" onClick={openEditDialog}>
+                        <Pencil className="h-4 w-4" />
+                        Edit video
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className="cursor-pointer text-destructive focus:text-destructive gap-2"
+                        onClick={() => setShowDeleteDialog(true)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        Delete video
+                      </DropdownMenuItem>
+                    </>
+                  ) : (
                     <DropdownMenuItem className="cursor-pointer gap-2 text-muted-foreground" disabled>
                       No actions available
                     </DropdownMenuItem>
@@ -309,6 +428,14 @@ export default function Watch() {
             </p>
             <p className="text-sm font-semibold mt-1">{showFullDesc ? "Show less" : "...more"}</p>
           </div>
+
+          {/* Keyboard shortcut hint */}
+          <p className="mt-2 text-xs text-muted-foreground px-1">
+            Keyboard: <kbd className="px-1 py-0.5 rounded bg-muted text-xs">Space</kbd> play/pause &nbsp;
+            <kbd className="px-1 py-0.5 rounded bg-muted text-xs">←</kbd><kbd className="px-1 py-0.5 rounded bg-muted text-xs">→</kbd> seek 5s &nbsp;
+            <kbd className="px-1 py-0.5 rounded bg-muted text-xs">F</kbd> fullscreen &nbsp;
+            <kbd className="px-1 py-0.5 rounded bg-muted text-xs">M</kbd> mute
+          </p>
 
           {/* Comments */}
           <div className="mt-8">
@@ -388,6 +515,51 @@ export default function Watch() {
           </div>
         </div>
       </div>
+
+      {/* Edit dialog */}
+      <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>
+        <DialogContent className="rounded-2xl sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit video</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleEdit} className="space-y-4 mt-2">
+            <div className="space-y-2">
+              <Label htmlFor="edit-title">Title</Label>
+              <Input
+                id="edit-title"
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                placeholder="Video title"
+                required
+                maxLength={100}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="edit-description">Description</Label>
+              <Textarea
+                id="edit-description"
+                value={editDescription}
+                onChange={(e) => setEditDescription(e.target.value)}
+                placeholder="Video description"
+                rows={4}
+                className="resize-none"
+              />
+            </div>
+            <DialogFooter className="gap-2">
+              <Button type="button" variant="outline" className="rounded-full" onClick={() => setShowEditDialog(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                className="rounded-full bg-primary hover:bg-primary/90 text-white"
+                disabled={!editTitle.trim() || updateVideo.isPending}
+              >
+                {updateVideo.isPending ? "Saving…" : "Save changes"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Delete confirmation dialog */}
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>

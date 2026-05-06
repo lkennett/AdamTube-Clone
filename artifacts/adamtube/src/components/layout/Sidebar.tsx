@@ -17,7 +17,7 @@ export function Sidebar({ isOpen }: SidebarProps) {
   ];
 
   const libraryLinks = [
-    { icon: History, label: "History", href: "#" },
+    { icon: History, label: "History", href: "/history" },
     { icon: PlayCircle, label: "Your videos", href: "/upload" },
     { icon: Clock, label: "Watch later", href: "#" },
     { icon: ThumbsUp, label: "Liked videos", href: "#" },

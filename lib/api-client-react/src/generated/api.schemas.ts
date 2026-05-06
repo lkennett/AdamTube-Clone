@@ -119,6 +119,10 @@ export type ListVideosParams = {
   subscribedBy?: string;
 };
 
+export type GetWatchHistoryParams = {
+  userId: string;
+};
+
 export type GetSubscriptionStatusParams = {
   subscriberId?: string;
 };
